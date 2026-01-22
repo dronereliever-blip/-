@@ -1,0 +1,299 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>アグリ・スケジュール・マネージャー</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        body {
+            background-color: #f0f4f0;
+            font-family: 'Helvetica Neue', Arial, sans-serif;
+        }
+        .gantt-grid {
+            display: grid;
+            grid-template-columns: 200px 1fr;
+            border: 1px solid #e2e8f0;
+            background: white;
+            overflow-x: auto;
+        }
+        .gantt-sidebar {
+            background: #f8fafc;
+            border-right: 1px solid #e2e8f0;
+            position: sticky;
+            left: 0;
+            z-index: 10;
+        }
+        .gantt-timeline {
+            display: flex;
+            position: relative;
+            min-width: 1200px;
+        }
+        .day-column {
+            width: 40px;
+            min-width: 40px;
+            text-align: center;
+            border-right: 1px solid #f1f5f9;
+            font-size: 0.75rem;
+            padding: 8px 0;
+        }
+        .task-row {
+            height: 50px;
+            display: flex;
+            align-items: center;
+            border-bottom: 1px solid #f1f5f9;
+        }
+        .task-bar {
+            position: absolute;
+            height: 30px;
+            border-radius: 15px;
+            display: flex;
+            align-items: center;
+            padding: 0 12px;
+            color: white;
+            font-size: 0.8rem;
+            font-weight: bold;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+            transition: transform 0.2s;
+            cursor: pointer;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+        .task-bar:hover {
+            transform: scale(1.02);
+            z-index: 20;
+        }
+        .status-todo { background-color: #94a3b8; }
+        .status-doing { background-color: #22c55e; }
+        .status-done { background-color: #3b82f6; }
+        
+        /* Custom scrollbar for a cleaner look */
+        ::-webkit-scrollbar {
+            height: 8px;
+            width: 8px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #f1f1f1;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #cbd5e1;
+            border-radius: 4px;
+        }
+    </style>
+</head>
+<body class="p-4 md:p-8">
+
+    <div class="max-w-7xl mx-auto">
+        <!-- Header -->
+        <header class="mb-8 flex flex-col md:flex-row md:items-center justify-between gap-4">
+            <div>
+                <h1 class="text-3xl font-bold text-green-800">栽培工程管理システム</h1>
+                <p class="text-gray-600">農作業のスケジュールを視覚化します</p>
+            </div>
+            <button onclick="openModal()" class="bg-green-600 hover:bg-green-700 text-white px-6 py-2 rounded-lg shadow transition duration-200 flex items-center justify-center">
+                <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5 mr-2" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="12 4v16m8-8H4" />
+                </svg>
+                新しい作業を追加
+            </button>
+        </header>
+
+        <!-- Legend -->
+        <div class="flex gap-4 mb-4 text-sm">
+            <div class="flex items-center"><span class="w-3 h-3 rounded-full status-todo mr-2"></span>未着手</div>
+            <div class="flex items-center"><span class="w-3 h-3 rounded-full status-doing mr-2"></span>進行中</div>
+            <div class="flex items-center"><span class="w-3 h-3 rounded-full status-done mr-2"></span>完了</div>
+        </div>
+
+        <!-- Gantt Chart Container -->
+        <div class="rounded-xl shadow-lg overflow-hidden bg-white border border-gray-200">
+            <div class="gantt-grid" id="ganttContainer">
+                <!-- Sidebar Tasks Names -->
+                <div class="gantt-sidebar">
+                    <div class="h-10 border-bottom bg-gray-100 border-b border-gray-200 flex items-center px-4 font-bold text-gray-700">
+                        作物 / 作業
+                    </div>
+                    <div id="taskSidebarList">
+                        <!-- Task names will be injected here -->
+                    </div>
+                </div>
+
+                <!-- Timeline Area -->
+                <div class="overflow-x-auto overflow-y-hidden">
+                    <div class="gantt-timeline" id="ganttTimeline">
+                        <!-- Date headers and task bars will be injected here -->
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Modal for adding task -->
+    <div id="taskModal" class="fixed inset-0 bg-black bg-opacity-50 hidden items-center justify-center z-50 p-4">
+        <div class="bg-white rounded-xl shadow-2xl w-full max-w-md p-6">
+            <h2 class="text-xl font-bold mb-4 text-gray-800">作業の登録</h2>
+            <div class="space-y-4">
+                <div>
+                    <label class="block text-sm font-medium text-gray-700">作物名</label>
+                    <input type="text" id="cropName" placeholder="例: トマト, コメ" class="mt-1 block w-full border border-gray-300 rounded-md p-2 focus:ring-green-500 focus:border-green-500">
+                </div>
+                <div>
+                    <label class="block text-sm font-medium text-gray-700">作業内容</label>
+                    <input type="text" id="taskName" placeholder="例: 苗植え, 収穫" class="mt-1 block w-full border border-gray-300 rounded-md p-2">
+                </div>
+                <div class="grid grid-cols-2 gap-4">
+                    <div>
+                        <label class="block text-sm font-medium text-gray-700">開始日</label>
+                        <input type="date" id="startDate" class="mt-1 block w-full border border-gray-300 rounded-md p-2">
+                    </div>
+                    <div>
+                        <label class="block text-sm font-medium text-gray-700">終了日</label>
+                        <input type="date" id="endDate" class="mt-1 block w-full border border-gray-300 rounded-md p-2">
+                    </div>
+                </div>
+                <div>
+                    <label class="block text-sm font-medium text-gray-700">状態</label>
+                    <select id="taskStatus" class="mt-1 block w-full border border-gray-300 rounded-md p-2">
+                        <option value="status-todo">未着手</option>
+                        <option value="status-doing">進行中</option>
+                        <option value="status-done">完了</option>
+                    </select>
+                </div>
+            </div>
+            <div class="mt-6 flex justify-end gap-3">
+                <button onclick="closeModal()" class="px-4 py-2 text-gray-600 hover:text-gray-800 font-medium">キャンセル</button>
+                <button onclick="addTask()" class="px-6 py-2 bg-green-600 text-white rounded-lg hover:bg-green-700 font-medium shadow">保存する</button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // Sample Data
+        let tasks = [
+            { id: 1, crop: 'コメ', name: '代掻き', start: '2024-05-01', end: '2024-05-05', status: 'status-done' },
+            { id: 2, crop: 'コメ', name: '田植え', start: '2024-05-10', end: '2024-05-15', status: 'status-doing' },
+            { id: 3, crop: 'トマト', name: '定植', start: '2024-05-05', end: '2024-05-08', status: 'status-done' },
+            { id: 4, crop: 'トマト', name: '脇芽かき', start: '2024-05-20', end: '2024-06-10', status: 'status-todo' },
+        ];
+
+        const DAY_WIDTH = 40;
+        const START_DISPLAY_DATE = new Date('2024-05-01');
+        const TOTAL_DAYS = 45; // Display window
+
+        function init() {
+            renderGantt();
+        }
+
+        function renderGantt() {
+            const sidebar = document.getElementById('taskSidebarList');
+            const timeline = document.getElementById('ganttTimeline');
+            
+            sidebar.innerHTML = '';
+            timeline.innerHTML = '';
+
+            // Create Date Headers
+            const headerRow = document.createElement('div');
+            headerRow.className = 'flex border-b border-gray-200 bg-gray-50 h-10 items-center';
+            for (let i = 0; i < TOTAL_DAYS; i++) {
+                const date = new Date(START_DISPLAY_DATE);
+                date.setDate(date.getDate() + i);
+                const dayEl = document.createElement('div');
+                dayEl.className = 'day-column text-xs text-gray-500 font-medium';
+                dayEl.innerHTML = `${date.getMonth() + 1}/${date.getDate()}`;
+                if (date.getDay() === 0) dayEl.classList.add('bg-red-50', 'text-red-500');
+                if (date.getDay() === 6) dayEl.classList.add('bg-blue-50', 'text-blue-500');
+                headerRow.appendChild(dayEl);
+            }
+            timeline.appendChild(headerRow);
+
+            // Render Tasks
+            tasks.forEach((task, index) => {
+                // Sidebar item
+                const sidebarItem = document.createElement('div');
+                sidebarItem.className = 'task-row px-4 text-sm flex justify-between items-center group';
+                sidebarItem.innerHTML = `
+                    <div>
+                        <span class="font-bold text-gray-700">${task.crop}</span>
+                        <span class="text-gray-500 ml-1">| ${task.name}</span>
+                    </div>
+                    <button onclick="deleteTask(${task.id})" class="text-red-400 opacity-0 group-hover:opacity-100 hover:text-red-600 transition-opacity">
+                        <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
+                        </svg>
+                    </button>
+                `;
+                sidebar.appendChild(sidebarItem);
+
+                // Timeline Row
+                const timelineRow = document.createElement('div');
+                timelineRow.className = 'task-row relative w-full';
+                
+                // Calculate position
+                const startDate = new Date(task.start);
+                const endDate = new Date(task.end);
+                
+                const diffStart = Math.ceil((startDate - START_DISPLAY_DATE) / (1000 * 60 * 60 * 24));
+                const diffDuration = Math.ceil((endDate - startDate) / (1000 * 60 * 60 * 24)) + 1;
+
+                const bar = document.createElement('div');
+                bar.className = `task-bar ${task.status}`;
+                bar.style.left = `${diffStart * DAY_WIDTH}px`;
+                bar.style.width = `${diffDuration * DAY_WIDTH - 4}px`;
+                bar.innerText = task.name;
+                bar.title = `${task.crop}: ${task.name} (${task.start} 〜 ${task.end})`;
+
+                timelineRow.appendChild(bar);
+                timeline.appendChild(timelineRow);
+            });
+        }
+
+        function openModal() {
+            document.getElementById('taskModal').style.display = 'flex';
+        }
+
+        function closeModal() {
+            document.getElementById('taskModal').style.display = 'none';
+        }
+
+        function addTask() {
+            const crop = document.getElementById('cropName').value;
+            const name = document.getElementById('taskName').value;
+            const start = document.getElementById('startDate').value;
+            const end = document.getElementById('endDate').value;
+            const status = document.getElementById('taskStatus').value;
+
+            if (!crop || !name || !start || !end) {
+                alert('すべての項目を入力してください。');
+                return;
+            }
+
+            const newTask = {
+                id: Date.now(),
+                crop,
+                name,
+                start,
+                end,
+                status
+            };
+
+            tasks.push(newTask);
+            renderGantt();
+            closeModal();
+            
+            // Reset fields
+            document.getElementById('cropName').value = '';
+            document.getElementById('taskName').value = '';
+            document.getElementById('startDate').value = '';
+            document.getElementById('endDate').value = '';
+        }
+
+        function deleteTask(id) {
+            tasks = tasks.filter(t => t.id !== id);
+            renderGantt();
+        }
+
+        window.onload = init;
+    </script>
+</body>
+</html>
